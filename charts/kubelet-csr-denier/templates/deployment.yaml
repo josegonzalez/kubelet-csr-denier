@@ -1,34 +1,68 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "kubelet-csr-denier.fullname" . }}
+  name: {{ include "kcd.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "kubelet-csr-denier.labels" . | nindent 4 }}
+    {{- include "kcd.labels" . | nindent 4 }}
 spec:
+  # No leader election: a second replica would race the first.
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      {{- include "kubelet-csr-denier.selectorLabels" . | nindent 6 }}
+      {{- include "kcd.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "kubelet-csr-denier.selectorLabels" . | nindent 8 }}
+        {{- include "kcd.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}{{- toYaml . | nindent 8 }}{{- end }}
       {{- with .Values.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      serviceAccountName: {{ include "kubelet-csr-denier.fullname" . }}
+      serviceAccountName: {{ include "kcd.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
-        runAsNonRoot: true
-        # distroless's nonroot user, by id so the kubelet can verify it
-        runAsUser: 65532
-        runAsGroup: 65532
-        seccompProfile:
-          type: RuntimeDefault
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      containers:
+        - name: kubelet-csr-denier
+          image: {{ include "kcd.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --interval={{ .Values.interval }}
+            - --min-age={{ .Values.minAge }}
+            {{- if .Values.csrNodeSelector }}
+            - --node-selector={{ .Values.csrNodeSelector }}
+            {{- end }}
+            - --dry-run={{ .Values.dryRun }}
+            - --log-format={{ .Values.log.format }}
+            - --log-level={{ .Values.log.level }}
+            - --health-probe-bind-address={{ .Values.healthProbeBindAddress }}
+          ports:
+            - name: probe
+              containerPort: {{ include "kcd.probePort" . }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: probe
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: probe
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -37,41 +71,7 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      containers:
-        - name: kubelet-csr-denier
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          env:
-            - name: INTERVAL
-              value: {{ .Values.interval | quote }}
-            - name: MIN_AGE
-              value: {{ .Values.minAge | quote }}
-            - name: NODE_SELECTOR
-              value: {{ .Values.csrNodeSelector | quote }}
-            - name: DRY_RUN
-              value: {{ .Values.dryRun | quote }}
-            - name: LOG_LEVEL
-              value: {{ .Values.logLevel | quote }}
-            - name: HEALTH_ADDR
-              value: ":8080"
-          ports:
-            - name: health
-              containerPort: 8080
-              protocol: TCP
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: health
-            initialDelaySeconds: 10
-            periodSeconds: 30
-            failureThreshold: 3
-          {{- with .Values.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

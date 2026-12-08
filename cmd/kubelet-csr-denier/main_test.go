@@ -104,11 +104,11 @@ func TestRunClientError(t *testing.T) {
 func TestRunListenError(t *testing.T) {
 	stubClientset(t, func(string) (kubernetes.Interface, error) { return fake.NewClientset(), nil })
 	var stdout bytes.Buffer
-	code := run(context.Background(), []string{"--health-addr", "not-an-address"}, noEnv, &stdout, io.Discard)
+	code := run(context.Background(), []string{"--health-probe-bind-address", "not-an-address"}, noEnv, &stdout, io.Discard)
 	if code != 1 {
 		t.Errorf("code = %d, want 1", code)
 	}
-	if !strings.Contains(stdout.String(), "listening for health checks") {
+	if !strings.Contains(stdout.String(), "listening for health probes") {
 		t.Errorf("stdout = %q, want the listen error", stdout.String())
 	}
 }
@@ -133,7 +133,7 @@ func TestRunServesHealthAndStops(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			args := append([]string{"--health-addr", "127.0.0.1:0", "--interval", "10ms", "--kubeconfig", "/some/kubeconfig"}, tc.args...)
+			args := append([]string{"--log-format", "json", "--health-probe-bind-address", "127.0.0.1:0", "--interval", "10ms", "--kubeconfig", "/some/kubeconfig"}, tc.args...)
 			done := make(chan int)
 			go func() { done <- run(ctx, args, noEnv, stdout, io.Discard) }()
 
@@ -145,13 +145,18 @@ func TestRunServesHealthAndStops(t *testing.T) {
 				t.Errorf("logged nodeSelector = %v, want %q", start["nodeSelector"], tc.wantSelector)
 			}
 
-			resp, err := http.Get("http://" + start["healthAddr"].(string) + "/healthz")
-			if err != nil {
-				t.Fatalf("GET /healthz: %v", err)
+			base := "http://" + start["probeAddr"].(string)
+			if code := getStatus(t, base+"/healthz"); code != http.StatusOK {
+				t.Errorf("/healthz status = %d, want 200", code)
 			}
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				t.Errorf("/healthz status = %d, want 200", resp.StatusCode)
+			// /readyz turns 200 once the first pass (against the empty fake
+			// cluster) has succeeded.
+			deadline := time.Now().Add(10 * time.Second)
+			for getStatus(t, base+"/readyz") != http.StatusOK {
+				if time.Now().After(deadline) {
+					t.Fatal("/readyz never returned 200")
+				}
+				time.Sleep(10 * time.Millisecond)
 			}
 
 			cancel()
@@ -165,6 +170,38 @@ func TestRunServesHealthAndStops(t *testing.T) {
 			}
 			waitForLog(t, stdout, "stopped")
 		})
+	}
+}
+
+func getStatus(t *testing.T, url string) int {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestRunLogsLogfmtByDefault(t *testing.T) {
+	stubClientset(t, func(string) (kubernetes.Interface, error) { return fake.NewClientset(), nil })
+	stdout := &syncBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int)
+	go func() {
+		done <- run(ctx, []string{"--health-probe-bind-address", "127.0.0.1:0"}, noEnv, stdout, io.Discard)
+	}()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(stdout.String(), "msg=starting") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no logfmt starting line in: %s", stdout.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if code := <-done; code != 0 {
+		t.Errorf("code = %d, want 0", code)
 	}
 }
 
@@ -232,7 +269,7 @@ users:
 	}
 }
 
-func TestHealthHandler(t *testing.T) {
+func TestProbeHandlerHealthz(t *testing.T) {
 	started := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
 	maxAge := time.Minute
 	tests := []struct {
@@ -248,7 +285,7 @@ func TestHealthHandler(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := healthHandler(
+			h := probeHandler(
 				func() time.Time { return tt.lastSuccess },
 				func() time.Time { return tt.now },
 				started,
@@ -256,6 +293,33 @@ func TestHealthHandler(t *testing.T) {
 			)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			if rec.Code != tt.want {
+				t.Errorf("status = %d, want %d (body %q)", rec.Code, tt.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestProbeHandlerReadyz(t *testing.T) {
+	started := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name        string
+		lastSuccess time.Time
+		want        int
+	}{
+		{"no pass yet", time.Time{}, http.StatusServiceUnavailable},
+		{"after a pass", started.Add(time.Minute), http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := probeHandler(
+				func() time.Time { return tt.lastSuccess },
+				func() time.Time { return started.Add(time.Hour) },
+				started,
+				time.Minute,
+			)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d (body %q)", rec.Code, tt.want, rec.Body.String())
 			}

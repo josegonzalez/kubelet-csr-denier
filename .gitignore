@@ -1,4 +1,12 @@
+# Build output
+/bin/
 /dist/
+/kubelet-csr-denier
 /coverage.out
+
+# chart-releaser artifacts
 /.cr-release-packages/
+/.cr-index/
+
+# Local temp and e2e artifacts (kubeconfigs, logs)
 /tmp/

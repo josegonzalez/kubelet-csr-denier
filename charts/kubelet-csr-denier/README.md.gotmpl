@@ -1,0 +1,42 @@
+{{ template "chart.header" . }}
+
+{{ template "chart.badgesSection" . }}
+
+{{ template "chart.description" . }}
+
+{{ template "chart.homepageLine" . }}
+
+## Prerequisites
+
+- A cluster where something approves valid `kubernetes.io/kubelet-serving` CSRs (EKS does), or a `csrNodeSelector` limiting the denier to nodes where one does
+- Helm 3 or later
+
+## Installing the chart
+
+```sh
+helm repo add kubelet-csr-denier https://josediazgonzalez.com/kubelet-csr-denier
+helm install kubelet-csr-denier kubelet-csr-denier/kubelet-csr-denier \
+  --namespace kube-system
+```
+
+To handle only nodes [kubeip](https://github.com/doitintl/kubeip) has attached an IP to (kubeip 2.4.0+ with `LABEL_ASSIGNED_ADDRESS=true`):
+
+```sh
+helm install kubelet-csr-denier kubelet-csr-denier/kubelet-csr-denier \
+  --namespace kube-system --set csrNodeSelector=kubip_assigned
+```
+
+## Documentation
+
+See the repository [docs](../../docs/README.md) for installation, configuration,
+design, and troubleshooting guides.
+
+{{ template "chart.requirementsSection" . }}
+
+{{ template "chart.valuesSection" . }}
+
+{{ template "chart.maintainersSection" . }}
+
+{{ template "chart.sourcesSection" . }}
+
+{{ template "helm-docs.versionFooter" . }}

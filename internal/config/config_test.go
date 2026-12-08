@@ -35,8 +35,11 @@ func TestParseDefaults(t *testing.T) {
 	if cfg.LogLevel != slog.LevelInfo {
 		t.Errorf("LogLevel = %v, want info", cfg.LogLevel)
 	}
-	if cfg.HealthAddr != ":8080" {
-		t.Errorf("HealthAddr = %q, want :8080", cfg.HealthAddr)
+	if cfg.LogFormat != "logfmt" {
+		t.Errorf("LogFormat = %q, want logfmt", cfg.LogFormat)
+	}
+	if cfg.ProbeAddr != ":8081" {
+		t.Errorf("ProbeAddr = %q, want :8081", cfg.ProbeAddr)
 	}
 	if cfg.Kubeconfig != "" {
 		t.Errorf("Kubeconfig = %q, want empty", cfg.Kubeconfig)
@@ -45,13 +48,14 @@ func TestParseDefaults(t *testing.T) {
 
 func TestParseEnv(t *testing.T) {
 	cfg, err := Parse(nil, env(map[string]string{
-		"INTERVAL":      "30s",
-		"MIN_AGE":       "2m",
-		"NODE_SELECTOR": "kubip_assigned",
-		"DRY_RUN":       "true",
-		"LOG_LEVEL":     "debug",
-		"HEALTH_ADDR":   ":9090",
-		"KUBECONFIG":    "/tmp/kubeconfig",
+		"INTERVAL":                  "30s",
+		"MIN_AGE":                   "2m",
+		"NODE_SELECTOR":             "kubip_assigned",
+		"DRY_RUN":                   "true",
+		"LOG_LEVEL":                 "debug",
+		"LOG_FORMAT":                "json",
+		"HEALTH_PROBE_BIND_ADDRESS": ":9090",
+		"KUBECONFIG":                "/tmp/kubeconfig",
 	}), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -71,8 +75,11 @@ func TestParseEnv(t *testing.T) {
 	if cfg.LogLevel != slog.LevelDebug {
 		t.Errorf("LogLevel = %v, want debug", cfg.LogLevel)
 	}
-	if cfg.HealthAddr != ":9090" {
-		t.Errorf("HealthAddr = %q, want :9090", cfg.HealthAddr)
+	if cfg.LogFormat != "json" {
+		t.Errorf("LogFormat = %q, want json", cfg.LogFormat)
+	}
+	if cfg.ProbeAddr != ":9090" {
+		t.Errorf("ProbeAddr = %q, want :9090", cfg.ProbeAddr)
 	}
 	if cfg.Kubeconfig != "/tmp/kubeconfig" {
 		t.Errorf("Kubeconfig = %q, want /tmp/kubeconfig", cfg.Kubeconfig)
@@ -86,16 +93,18 @@ func TestParseFlagsOverrideEnv(t *testing.T) {
 		"--node-selector", "role in (edge),zone!=a",
 		"--dry-run=false",
 		"--log-level", "warn",
-		"--health-addr", "127.0.0.1:0",
+		"--log-format", "logfmt",
+		"--health-probe-bind-address", "127.0.0.1:0",
 		"--kubeconfig", "/flag/kubeconfig",
 	}, env(map[string]string{
-		"INTERVAL":      "30s",
-		"MIN_AGE":       "2m",
-		"NODE_SELECTOR": "kubip_assigned",
-		"DRY_RUN":       "true",
-		"LOG_LEVEL":     "debug",
-		"HEALTH_ADDR":   ":9090",
-		"KUBECONFIG":    "/env/kubeconfig",
+		"INTERVAL":                  "30s",
+		"MIN_AGE":                   "2m",
+		"NODE_SELECTOR":             "kubip_assigned",
+		"DRY_RUN":                   "true",
+		"LOG_LEVEL":                 "debug",
+		"LOG_FORMAT":                "json",
+		"HEALTH_PROBE_BIND_ADDRESS": ":9090",
+		"KUBECONFIG":                "/env/kubeconfig",
 	}), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -119,8 +128,11 @@ func TestParseFlagsOverrideEnv(t *testing.T) {
 	if cfg.LogLevel != slog.LevelWarn {
 		t.Errorf("LogLevel = %v, want warn", cfg.LogLevel)
 	}
-	if cfg.HealthAddr != "127.0.0.1:0" {
-		t.Errorf("HealthAddr = %q, want 127.0.0.1:0", cfg.HealthAddr)
+	if cfg.LogFormat != "logfmt" {
+		t.Errorf("LogFormat = %q, want logfmt", cfg.LogFormat)
+	}
+	if cfg.ProbeAddr != "127.0.0.1:0" {
+		t.Errorf("ProbeAddr = %q, want 127.0.0.1:0", cfg.ProbeAddr)
 	}
 	if cfg.Kubeconfig != "/flag/kubeconfig" {
 		t.Errorf("Kubeconfig = %q, want /flag/kubeconfig", cfg.Kubeconfig)
@@ -157,7 +169,7 @@ func TestParseHelp(t *testing.T) {
 	if !errors.Is(err, ErrHelp) {
 		t.Fatalf("Parse error = %v, want ErrHelp", err)
 	}
-	for _, f := range []string{"-interval", "-min-age", "-node-selector", "-dry-run", "-log-level", "-health-addr", "-kubeconfig"} {
+	for _, f := range []string{"-interval", "-min-age", "-node-selector", "-dry-run", "-log-level", "-log-format", "-health-probe-bind-address", "-kubeconfig"} {
 		if !strings.Contains(out.String(), f) {
 			t.Errorf("usage does not mention %s: %s", f, out.String())
 		}
@@ -180,6 +192,8 @@ func TestParseErrors(t *testing.T) {
 		{"bad dry-run", []string{"--dry-run=maybe"}, nil, `invalid boolean value "maybe" for -dry-run`},
 		{"bad dry-run env", nil, map[string]string{"DRY_RUN": "maybe"}, `invalid DRY_RUN "maybe"`},
 		{"bad log-level", []string{"--log-level", "loud"}, nil, `invalid log-level "loud"`},
+		{"bad log-format", []string{"--log-format", "xml"}, nil, `invalid log-format "xml"`},
+		{"bad log-format env", nil, map[string]string{"LOG_FORMAT": "text"}, `invalid log-format "text"`},
 		{"bad selector", []string{"--node-selector", "a=b=c"}, nil, `invalid node-selector "a=b=c"`},
 		{"bad selector env", nil, map[string]string{"NODE_SELECTOR": "!!"}, `invalid node-selector "!!"`},
 	}

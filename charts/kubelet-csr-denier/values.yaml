@@ -1,36 +1,74 @@
 image:
+  # -- Image repository, published to the GitHub Container Registry (`ghcr.io/<owner>/<repo>`).
   repository: ghcr.io/josegonzalez/kubelet-csr-denier
-  # Defaults to the chart's appVersion.
+  # -- Image tag; defaults to the chart appVersion when empty.
   tag: ""
+  # -- Image pull policy.
   pullPolicy: IfNotPresent
 
-# How often pending CSRs are listed.
+# -- Image pull secrets for the pod.
+imagePullSecrets: []
+# -- Override the chart name used in resource names and labels.
+nameOverride: ""
+# -- Override the full resource name.
+fullnameOverride: ""
+
+# -- How often pending CSRs are listed.
 interval: 15s
-
-# How long a kubelet serving CSR must be pending before it is denied.
+# -- How long a kubelet serving CSR must be pending before it is denied.
 minAge: 60s
-
-# Only deny CSRs from nodes matching this label selector, for example
-# `kubip_assigned` for nodes kubeip has attached an IP to. Empty means every
-# node, and nodes are not looked up.
+# -- Only deny CSRs from nodes matching this label selector, for example `kubip_assigned` for nodes kubeip has attached an IP to. Empty = every node, and nodes are not looked up.
 csrNodeSelector: ""
-
-# Log the CSRs that would be denied without denying them.
+# -- Log the CSRs that would be denied without denying them.
 dryRun: false
 
-# debug, info, warn or error.
-logLevel: info
+log:
+  # -- Log format: one of logfmt (local), json (Datadog).
+  format: json
+  # -- Log level: one of debug, info, warn, error.
+  level: info
 
+rbac:
+  # -- Create the ClusterRole and binding the denier needs.
+  create: true
+
+serviceAccount:
+  # -- Create the ServiceAccount.
+  create: true
+  # -- ServiceAccount name; defaults to the full resource name.
+  name: ""
+  # -- ServiceAccount annotations.
+  annotations: {}
+
+# -- Health probe listen address.
+healthProbeBindAddress: ":8081"
+
+# -- Pod resources.
 resources:
-  requests:
-    cpu: 10m
-    memory: 32Mi
-  limits:
-    memory: 64Mi
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 64Mi }
 
-# Where the denier pod runs. Not related to csrNodeSelector.
-nodeSelector: {}
-
-tolerations: []
-
+# -- Extra pod annotations.
 podAnnotations: {}
+# -- Extra pod labels.
+podLabels: {}
+# -- Node selector for the denier pod. Not related to csrNodeSelector.
+nodeSelector: {}
+# -- Tolerations for the denier pod.
+tolerations: []
+# -- Affinity rules for the denier pod.
+affinity: {}
+# -- Pod security context.
+# @default -- restricted: runAsNonRoot, uid 65532, RuntimeDefault seccomp
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  seccompProfile:
+    type: RuntimeDefault
+# -- Container security context.
+# @default -- no privilege escalation, read-only root filesystem, all capabilities dropped
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]

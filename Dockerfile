@@ -1,21 +1,40 @@
+# syntax=docker/dockerfile:1
+
+# BIN_SOURCE selects how the binary is obtained:
+#   build    - compile from source in this image (default; used by release)
+#   prebuilt - copy a binary already compiled on the host (used by CI, which
+#              builds each arch natively on its own runner with a cached Go
+#              toolchain, avoiding QEMU and a cold in-image recompile)
+ARG BIN_SOURCE=build
+
+# Build stage. Pin to the native build platform and cross-compile (CGO is off,
+# GOARCH is set below) so the arm64 image is not compiled under slow QEMU
+# emulation.
 FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
-
-ARG TARGETOS
-ARG TARGETARCH
-
 WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
 
-COPY cmd/ cmd/
-COPY internal/ internal/
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+# Cache dependencies.
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+
+# Build the static binary.
+COPY . .
+ARG TARGETOS=linux
+ARG TARGETARCH
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/kubelet-csr-denier ./cmd/kubelet-csr-denier
 
-FROM gcr.io/distroless/static-debian12:nonroot
+# Prebuilt path: use a binary already compiled on the host.
+FROM scratch AS prebuilt
+COPY kubelet-csr-denier /out/kubelet-csr-denier
 
-COPY --from=build /out/kubelet-csr-denier /kubelet-csr-denier
+# Resolve the selected binary source.
+FROM ${BIN_SOURCE} AS bin
 
-USER nonroot:nonroot
-EXPOSE 8080
+# Runtime stage: distroless nonroot.
+FROM gcr.io/distroless/static:nonroot
+WORKDIR /
+COPY --from=bin /out/kubelet-csr-denier /kubelet-csr-denier
+USER 65532:65532
 ENTRYPOINT ["/kubelet-csr-denier"]

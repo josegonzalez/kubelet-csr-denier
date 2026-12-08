@@ -64,7 +64,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return 2
 	}
 
-	logger := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	logger := newLogger(stdout, cfg.LogFormat, cfg.LogLevel)
 
 	client, err := newClientset(cfg.Kubeconfig)
 	if err != nil {
@@ -72,9 +72,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return 1
 	}
 
-	ln, err := net.Listen("tcp", cfg.HealthAddr)
+	ln, err := net.Listen("tcp", cfg.ProbeAddr)
 	if err != nil {
-		logger.Error("listening for health checks", "error", err)
+		logger.Error("listening for health probes", "error", err)
 		return 1
 	}
 
@@ -87,7 +87,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 
 	srv := &http.Server{
-		Handler:           healthHandler(d.LastSuccess, time.Now, time.Now(), cfg.Interval*staleAfter),
+		Handler:           probeHandler(d.LastSuccess, time.Now, time.Now(), cfg.Interval*staleAfter),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() { _ = srv.Serve(ln) }()
@@ -101,7 +101,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		"minAge", cfg.MinAge.String(),
 		"nodeSelector", selector,
 		"dryRun", cfg.DryRun,
-		"healthAddr", ln.Addr().String(),
+		"probeAddr", ln.Addr().String(),
 	)
 
 	d.Run(ctx, cfg.Interval)
@@ -113,10 +113,22 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	return 0
 }
 
-// healthHandler serves /healthz. It reports healthy while the last
-// successful pass, or the start time if there has been none, is within
-// maxAge.
-func healthHandler(lastSuccess, now func() time.Time, started time.Time, maxAge time.Duration) http.Handler {
+// newLogger returns a logger writing logfmt or JSON to w.
+func newLogger(w io.Writer, format string, level slog.Level) *slog.Logger {
+	opts := &slog.HandlerOptions{Level: level}
+	if format == "json" {
+		return slog.New(slog.NewJSONHandler(w, opts))
+	}
+	return slog.New(slog.NewTextHandler(w, opts))
+}
+
+// probeHandler serves /healthz and /readyz.
+//
+// /healthz reports healthy while the last successful pass, or the start time
+// if there has been none, is within maxAge.
+//
+// /readyz reports ready once a pass has succeeded.
+func probeHandler(lastSuccess, now func() time.Time, started time.Time, maxAge time.Duration) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		last := lastSuccess()
@@ -125,6 +137,13 @@ func healthHandler(lastSuccess, now func() time.Time, started time.Time, maxAge 
 		}
 		if age := now().Sub(last); age > maxAge {
 			http.Error(w, fmt.Sprintf("no successful pass in %s", age.Round(time.Second)), http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, "ok\n")
+	})
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if lastSuccess().IsZero() {
+			http.Error(w, "no successful pass yet", http.StatusServiceUnavailable)
 			return
 		}
 		_, _ = io.WriteString(w, "ok\n")

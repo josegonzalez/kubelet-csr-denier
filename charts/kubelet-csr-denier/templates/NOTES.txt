@@ -1,0 +1,23 @@
+kubelet-csr-denier installed as {{ include "kcd.fullname" . }} in namespace {{ .Release.Namespace }}.
+
+Interval:      {{ .Values.interval }}
+Min age:       {{ .Values.minAge }}
+Node selector: {{ .Values.csrNodeSelector | default "(none - every node)" }}
+Dry-run:       {{ .Values.dryRun }}
+
+{{ if .Values.dryRun -}}
+Running in DRY-RUN: the denier logs "would deny CSR" but takes no action.
+Watch the logs, then upgrade with --set dryRun=false to enforce.
+{{- else -}}
+Enforcing: kubelet serving CSRs pending longer than {{ .Values.minAge }} are denied
+so the kubelet files a new one.
+{{- end }}
+{{- if not .Values.csrNodeSelector }}
+
+No csrNodeSelector is set, so every node's CSRs are handled. Only run it this
+way on clusters where something approves valid kubelet serving CSRs (EKS does;
+kubeadm's defaults don't).
+{{- end }}
+
+Inspect CSRs with:  kubectl get csr
+Denials use the reason StaleKubeletServingCSR.

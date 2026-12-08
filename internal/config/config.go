@@ -27,8 +27,10 @@ type Config struct {
 	DryRun bool
 	// LogLevel is the minimum level that is logged.
 	LogLevel slog.Level
-	// HealthAddr is the address the health endpoint listens on.
-	HealthAddr string
+	// LogFormat is "logfmt" or "json".
+	LogFormat string
+	// ProbeAddr is the address the /healthz and /readyz endpoints listen on.
+	ProbeAddr string
 	// Kubeconfig is the path to a kubeconfig file. Empty means in-cluster.
 	Kubeconfig string
 }
@@ -56,7 +58,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	nodeSelector := fs.String("node-selector", getenv("NODE_SELECTOR"), "only deny CSRs from nodes matching this label selector; empty means every node [$NODE_SELECTOR]")
 	dryRun := fs.Bool("dry-run", dryRunDefault, "log the CSRs that would be denied without denying them [$DRY_RUN]")
 	logLevel := fs.String("log-level", envOr(getenv, "LOG_LEVEL", "info"), "log level: debug, info, warn or error [$LOG_LEVEL]")
-	healthAddr := fs.String("health-addr", envOr(getenv, "HEALTH_ADDR", ":8080"), "address for the /healthz endpoint [$HEALTH_ADDR]")
+	logFormat := fs.String("log-format", envOr(getenv, "LOG_FORMAT", "logfmt"), "log format: logfmt or json [$LOG_FORMAT]")
+	probeAddr := fs.String("health-probe-bind-address", envOr(getenv, "HEALTH_PROBE_BIND_ADDRESS", ":8081"), "address for the /healthz and /readyz endpoints [$HEALTH_PROBE_BIND_ADDRESS]")
 	kubeconfig := fs.String("kubeconfig", getenv("KUBECONFIG"), "path to a kubeconfig file; empty means in-cluster [$KUBECONFIG]")
 
 	if err := fs.Parse(args); err != nil {
@@ -68,7 +71,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 
 	cfg := Config{
 		DryRun:     *dryRun,
-		HealthAddr: *healthAddr,
+		LogFormat:  *logFormat,
+		ProbeAddr:  *probeAddr,
 		Kubeconfig: *kubeconfig,
 	}
 
@@ -81,6 +85,9 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	}
 	if err := cfg.LogLevel.UnmarshalText([]byte(*logLevel)); err != nil {
 		return Config{}, fmt.Errorf("invalid log-level %q: %w", *logLevel, err)
+	}
+	if cfg.LogFormat != "logfmt" && cfg.LogFormat != "json" {
+		return Config{}, fmt.Errorf("invalid log-format %q: must be logfmt or json", cfg.LogFormat)
 	}
 	if strings.TrimSpace(*nodeSelector) != "" {
 		if cfg.NodeSelector, err = labels.Parse(*nodeSelector); err != nil {

@@ -5,62 +5,42 @@ release:
   name: denier
   namespace: kube-system
 tests:
-  - it: renders a service account, cluster role and binding
+  - it: renders a cluster role and binding by default
     asserts:
       - hasDocuments:
-          count: 3
-      - isKind:
-          of: ServiceAccount
-        documentIndex: 0
+          count: 2
       - isKind:
           of: ClusterRole
-        documentIndex: 1
+        documentIndex: 0
       - isKind:
           of: ClusterRoleBinding
-        documentIndex: 2
-
-  - it: names everything after the release and chart
-    asserts:
-      - equal:
-          path: metadata.name
-          value: denier-kubelet-csr-denier
-        documentIndex: 0
-      - equal:
-          path: metadata.namespace
-          value: kube-system
-        documentIndex: 0
-      - equal:
-          path: metadata.name
-          value: denier-kubelet-csr-denier
         documentIndex: 1
       - equal:
           path: metadata.name
           value: denier-kubelet-csr-denier
-        documentIndex: 2
-
-  - it: uses the release name alone when it contains the chart name
-    release:
-      name: kubelet-csr-denier
-    asserts:
-      - equal:
-          path: metadata.name
-          value: kubelet-csr-denier
         documentIndex: 0
+
+  - it: renders nothing when rbac.create is false
+    set:
+      rbac.create: false
+    asserts:
+      - hasDocuments:
+          count: 0
 
   - it: labels resources
     chart:
       version: 1.2.3
       appVersion: 1.2.3
     asserts:
-      - isSubset:
+      - equal:
           path: metadata.labels
-          content:
+          value:
             helm.sh/chart: kubelet-csr-denier-1.2.3
             app.kubernetes.io/name: kubelet-csr-denier
             app.kubernetes.io/instance: denier
-            app.kubernetes.io/version: "1.2.3"
             app.kubernetes.io/managed-by: Helm
-        documentIndex: 1
+            app.kubernetes.io/version: "1.2.3"
+        documentIndex: 0
 
   - it: grants only CSR access when csrNodeSelector is empty
     asserts:
@@ -77,7 +57,7 @@ tests:
               resources: ["signers"]
               resourceNames: ["kubernetes.io/kubelet-serving"]
               verbs: ["approve"]
-        documentIndex: 1
+        documentIndex: 0
 
   - it: adds node get access when csrNodeSelector is set
     set:
@@ -99,9 +79,9 @@ tests:
             - apiGroups: [""]
               resources: ["nodes"]
               verbs: ["get"]
-        documentIndex: 1
+        documentIndex: 0
 
-  - it: binds the cluster role to the service account
+  - it: binds the cluster role to the chart's service account
     asserts:
       - equal:
           path: roleRef
@@ -109,11 +89,55 @@ tests:
             apiGroup: rbac.authorization.k8s.io
             kind: ClusterRole
             name: denier-kubelet-csr-denier
-        documentIndex: 2
+        documentIndex: 1
       - equal:
           path: subjects
           value:
             - kind: ServiceAccount
               name: denier-kubelet-csr-denier
               namespace: kube-system
-        documentIndex: 2
+        documentIndex: 1
+
+  - it: binds a named service account
+    set:
+      serviceAccount.name: custom-sa
+    asserts:
+      - equal:
+          path: subjects[0].name
+          value: custom-sa
+        documentIndex: 1
+
+  - it: binds the default service account when none is created or named
+    set:
+      serviceAccount.create: false
+    asserts:
+      - equal:
+          path: subjects[0].name
+          value: default
+        documentIndex: 1
+
+  - it: honors nameOverride
+    set:
+      nameOverride: csr
+    asserts:
+      - equal:
+          path: metadata.name
+          value: denier-csr
+        documentIndex: 0
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: csr
+        documentIndex: 0
+
+  - it: honors fullnameOverride
+    set:
+      fullnameOverride: my-denier
+    asserts:
+      - equal:
+          path: metadata.name
+          value: my-denier
+        documentIndex: 0
+      - equal:
+          path: roleRef.name
+          value: my-denier
+        documentIndex: 1

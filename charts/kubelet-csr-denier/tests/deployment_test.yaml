@@ -60,74 +60,93 @@ tests:
           path: spec.template.spec.containers[0].imagePullPolicy
           value: Always
 
-  - it: passes default settings as env vars
+  - it: omits imagePullSecrets by default
+    asserts:
+      - notExists:
+          path: spec.template.spec.imagePullSecrets
+
+  - it: sets imagePullSecrets
+    set:
+      imagePullSecrets:
+        - name: regcred
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].env
+          path: spec.template.spec.imagePullSecrets
           value:
-            - name: INTERVAL
-              value: "15s"
-            - name: MIN_AGE
-              value: "60s"
-            - name: NODE_SELECTOR
-              value: ""
-            - name: DRY_RUN
-              value: "false"
-            - name: LOG_LEVEL
-              value: "info"
-            - name: HEALTH_ADDR
-              value: ":8080"
+            - name: regcred
 
-  - it: passes overridden settings as env vars
+  - it: passes default settings as args
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - --interval=15s
+            - --min-age=60s
+            - --dry-run=false
+            - --log-format=json
+            - --log-level=info
+            - --health-probe-bind-address=:8081
+
+  - it: passes overridden settings as args
     set:
       interval: 30s
       minAge: 2m
       csrNodeSelector: "kubip_assigned,role in (edge)"
       dryRun: true
-      logLevel: debug
+      log.format: logfmt
+      log.level: debug
+      healthProbeBindAddress: ":9090"
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].env
+          path: spec.template.spec.containers[0].args
           value:
-            - name: INTERVAL
-              value: "30s"
-            - name: MIN_AGE
-              value: "2m"
-            - name: NODE_SELECTOR
-              value: "kubip_assigned,role in (edge)"
-            - name: DRY_RUN
-              value: "true"
-            - name: LOG_LEVEL
-              value: "debug"
-            - name: HEALTH_ADDR
-              value: ":8080"
+            - --interval=30s
+            - --min-age=2m
+            - --node-selector=kubip_assigned,role in (edge)
+            - --dry-run=true
+            - --log-format=logfmt
+            - --log-level=debug
+            - --health-probe-bind-address=:9090
 
-  - it: exposes the health port and probes it
+  - it: exposes the probe port and probes it
     asserts:
       - equal:
           path: spec.template.spec.containers[0].ports
           value:
-            - name: health
-              containerPort: 8080
-              protocol: TCP
+            - name: probe
+              containerPort: 8081
       - equal:
           path: spec.template.spec.containers[0].livenessProbe
           value:
             httpGet:
               path: /healthz
-              port: health
-            initialDelaySeconds: 10
-            periodSeconds: 30
-            failureThreshold: 3
+              port: probe
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            httpGet:
+              path: /readyz
+              port: probe
+            initialDelaySeconds: 5
+            periodSeconds: 10
 
-  - it: runs as non-root with a read-only root filesystem
+  - it: takes the probe port from healthProbeBindAddress
+    set:
+      healthProbeBindAddress: "0.0.0.0:9090"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 9090
+
+  - it: uses the default security contexts
     asserts:
       - equal:
           path: spec.template.spec.securityContext
           value:
             runAsNonRoot: true
             runAsUser: 65532
-            runAsGroup: 65532
             seccompProfile:
               type: RuntimeDefault
       - equal:
@@ -136,8 +155,21 @@ tests:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
-              drop:
-                - ALL
+              drop: ["ALL"]
+
+  - it: overrides the security contexts
+    set:
+      securityContext:
+        runAsUser: 1000
+      containerSecurityContext:
+        privileged: false
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 1000
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.privileged
+          value: false
 
   - it: sets default resources
     asserts:
@@ -169,19 +201,14 @@ tests:
               cpu: 100m
               memory: 128Mi
 
-  - it: omits resources when empty
-    set:
-      resources: null
-    asserts:
-      - notExists:
-          path: spec.template.spec.containers[0].resources
-
-  - it: omits nodeSelector, tolerations and pod annotations by default
+  - it: omits optional pod fields by default
     asserts:
       - notExists:
           path: spec.template.spec.nodeSelector
       - notExists:
           path: spec.template.spec.tolerations
+      - notExists:
+          path: spec.template.spec.affinity
       - notExists:
           path: spec.template.metadata.annotations
 
@@ -209,6 +236,21 @@ tests:
               operator: Exists
               effect: NoSchedule
 
+  - it: sets affinity
+    set:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values: [arm64]
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key
+          value: kubernetes.io/arch
+
   - it: sets pod annotations
     set:
       podAnnotations:
@@ -218,3 +260,39 @@ tests:
           path: spec.template.metadata.annotations
           value:
             example.com/team: platform
+
+  - it: adds pod labels without changing the selector
+    set:
+      podLabels:
+        example.com/team: platform
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: kubelet-csr-denier
+            app.kubernetes.io/instance: denier
+            example.com/team: platform
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: kubelet-csr-denier
+            app.kubernetes.io/instance: denier
+
+  - it: uses serviceAccount.name
+    set:
+      serviceAccount.name: custom-sa
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: custom-sa
+
+  - it: honors fullnameOverride
+    set:
+      fullnameOverride: my-denier
+    asserts:
+      - equal:
+          path: metadata.name
+          value: my-denier
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: my-denier

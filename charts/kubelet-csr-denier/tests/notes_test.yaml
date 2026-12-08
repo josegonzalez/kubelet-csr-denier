@@ -1,0 +1,29 @@
+suite: notes
+templates:
+  - NOTES.txt
+release:
+  name: denier
+  namespace: kube-system
+tests:
+  - it: describes an enforcing install with no node selector
+    asserts:
+      - matchRegexRaw:
+          pattern: "installed as denier-kubelet-csr-denier in namespace kube-system"
+      - matchRegexRaw:
+          pattern: "Node selector: \\(none - every node\\)"
+      - matchRegexRaw:
+          pattern: "Enforcing: kubelet serving CSRs pending longer than 60s are denied"
+      - matchRegexRaw:
+          pattern: "No csrNodeSelector is set"
+
+  - it: describes a dry-run install with a node selector
+    set:
+      dryRun: true
+      csrNodeSelector: kubip_assigned
+    asserts:
+      - matchRegexRaw:
+          pattern: "Node selector: kubip_assigned"
+      - matchRegexRaw:
+          pattern: "Running in DRY-RUN"
+      - notMatchRegexRaw:
+          pattern: "No csrNodeSelector is set"
