@@ -1,0 +1,220 @@
+suite: deployment
+templates:
+  - deployment.yaml
+release:
+  name: denier
+  namespace: kube-system
+chart:
+  version: 1.2.3
+  appVersion: 1.2.3
+tests:
+  - it: renders a single-replica deployment
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: denier-kubelet-csr-denier
+      - equal:
+          path: metadata.namespace
+          value: kube-system
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: kubelet-csr-denier
+            app.kubernetes.io/instance: denier
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: kubelet-csr-denier
+            app.kubernetes.io/instance: denier
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: denier-kubelet-csr-denier
+
+  - it: defaults the image to the chart's appVersion
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/josegonzalez/kubelet-csr-denier:1.2.3
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+
+  - it: overrides the image
+    set:
+      image.repository: registry.example.com/denier
+      image.tag: abc123
+      image.pullPolicy: Always
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.com/denier:abc123
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+
+  - it: passes default settings as env vars
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: INTERVAL
+              value: "15s"
+            - name: MIN_AGE
+              value: "60s"
+            - name: NODE_SELECTOR
+              value: ""
+            - name: DRY_RUN
+              value: "false"
+            - name: LOG_LEVEL
+              value: "info"
+            - name: HEALTH_ADDR
+              value: ":8080"
+
+  - it: passes overridden settings as env vars
+    set:
+      interval: 30s
+      minAge: 2m
+      csrNodeSelector: "kubip_assigned,role in (edge)"
+      dryRun: true
+      logLevel: debug
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: INTERVAL
+              value: "30s"
+            - name: MIN_AGE
+              value: "2m"
+            - name: NODE_SELECTOR
+              value: "kubip_assigned,role in (edge)"
+            - name: DRY_RUN
+              value: "true"
+            - name: LOG_LEVEL
+              value: "debug"
+            - name: HEALTH_ADDR
+              value: ":8080"
+
+  - it: exposes the health port and probes it
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: health
+              containerPort: 8080
+              protocol: TCP
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            failureThreshold: 3
+
+  - it: runs as non-root with a read-only root filesystem
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+
+  - it: sets default resources
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+
+  - it: merges resource overrides into the defaults
+    set:
+      resources:
+        requests:
+          cpu: 50m
+        limits:
+          cpu: 100m
+          memory: 128Mi
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+
+  - it: omits resources when empty
+    set:
+      resources: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].resources
+
+  - it: omits nodeSelector, tolerations and pod annotations by default
+    asserts:
+      - notExists:
+          path: spec.template.spec.nodeSelector
+      - notExists:
+          path: spec.template.spec.tolerations
+      - notExists:
+          path: spec.template.metadata.annotations
+
+  - it: sets nodeSelector
+    set:
+      nodeSelector:
+        kubernetes.io/os: linux
+    asserts:
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            kubernetes.io/os: linux
+
+  - it: sets tolerations
+    set:
+      tolerations:
+        - key: dedicated
+          operator: Exists
+          effect: NoSchedule
+    asserts:
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - key: dedicated
+              operator: Exists
+              effect: NoSchedule
+
+  - it: sets pod annotations
+    set:
+      podAnnotations:
+        example.com/team: platform
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            example.com/team: platform

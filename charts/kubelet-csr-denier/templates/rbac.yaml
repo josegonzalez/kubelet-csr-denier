@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "kubelet-csr-denier.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubelet-csr-denier.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "kubelet-csr-denier.fullname" . }}
+  labels:
+    {{- include "kubelet-csr-denier.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["certificates.k8s.io"]
+    resources: ["certificatesigningrequests"]
+    verbs: ["get", "list"]
+  - apiGroups: ["certificates.k8s.io"]
+    resources: ["certificatesigningrequests/approval"]
+    verbs: ["update"]
+  # Denying a CSR needs the approve verb on its signer.
+  - apiGroups: ["certificates.k8s.io"]
+    resources: ["signers"]
+    resourceNames: ["kubernetes.io/kubelet-serving"]
+    verbs: ["approve"]
+  {{- if .Values.csrNodeSelector }}
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get"]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubelet-csr-denier.fullname" . }}
+  labels:
+    {{- include "kubelet-csr-denier.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "kubelet-csr-denier.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kubelet-csr-denier.fullname" . }}
+    namespace: {{ .Release.Namespace }}

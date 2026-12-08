@@ -1,0 +1,36 @@
+image:
+  repository: ghcr.io/josegonzalez/kubelet-csr-denier
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# How often pending CSRs are listed.
+interval: 15s
+
+# How long a kubelet serving CSR must be pending before it is denied.
+minAge: 60s
+
+# Only deny CSRs from nodes matching this label selector, for example
+# `kubip_assigned` for nodes kubeip has attached an IP to. Empty means every
+# node, and nodes are not looked up.
+csrNodeSelector: ""
+
+# Log the CSRs that would be denied without denying them.
+dryRun: false
+
+# debug, info, warn or error.
+logLevel: info
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+
+# Where the denier pod runs. Not related to csrNodeSelector.
+nodeSelector: {}
+
+tolerations: []
+
+podAnnotations: {}
