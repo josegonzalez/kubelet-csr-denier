@@ -1,0 +1,25 @@
+apiVersion: v1
+entries:
+  kubelet-csr-denier:
+  - apiVersion: v2
+    appVersion: 0.1.0
+    created: "2026-12-08T04:55:10.555179214Z"
+    description: Denies kubelet serving CSRs that have been pending too long, so the
+      kubelet files a new one right away.
+    digest: 7ecc0ea27621cd74175a8cfd13736169c53a3defa58a9b78693f6c121fecabad
+    home: https://github.com/josegonzalez/kubelet-csr-denier
+    keywords:
+    - kubelet
+    - csr
+    - certificates
+    - controller
+    maintainers:
+    - name: josegonzalez
+    name: kubelet-csr-denier
+    sources:
+    - https://github.com/josegonzalez/kubelet-csr-denier
+    type: application
+    urls:
+    - https://github.com/josegonzalez/kubelet-csr-denier/releases/download/v0.1.0/kubelet-csr-denier-0.1.0.tgz
+    version: 0.1.0
+generated: "2026-12-08T04:55:10.555186598Z"
