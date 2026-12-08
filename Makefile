@@ -7,12 +7,24 @@ KIND_CLUSTER ?= kcd-e2e
 KUBECONFIG_E2E ?= ./tmp/claude/$(KIND_CLUSTER).kubeconfig
 CHART := charts/kubelet-csr-denier
 
-.PHONY: all build test unit cover e2e lint vet fmt docker-build helm-lint helm-test helm-docs clean
+# CLI tools are pinned as Go modules under tools/<name> (one module per tool so
+# their dependencies don't collide), which lets dependabot keep them current.
+# `make tools` builds them all into bin/tools.
+TOOLS_BIN := $(CURDIR)/bin/tools
+HELM := $(TOOLS_BIN)/helm
+HELM_UNITTEST := $(TOOLS_BIN)/helm-unittest
+HELM_DOCS := $(TOOLS_BIN)/helm-docs
+KIND := $(TOOLS_BIN)/kind
+
+.PHONY: all build tools test unit cover e2e lint vet fmt docker-build helm-lint helm-test helm-docs clean
 
 all: build
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/kubelet-csr-denier ./cmd/kubelet-csr-denier
+
+tools:
+	@for dir in tools/*/; do GOBIN=$(TOOLS_BIN) go -C $$dir install tool || exit 1; done
 
 fmt:
 	gofmt -w $(shell find . -name '*.go' -not -path './vendor/*')
@@ -42,29 +54,27 @@ cover:
 
 # Full kind-based e2e with an isolated kubeconfig. The cluster is created and
 # destroyed by the suite; KUBECONFIG points only at the isolated file.
-e2e:
+e2e: tools
 	@mkdir -p $(dir $(KUBECONFIG_E2E))
-	KIND_CLUSTER=$(KIND_CLUSTER) KUBECONFIG=$(KUBECONFIG_E2E) IMG=$(IMG) \
+	PATH=$(TOOLS_BIN):$$PATH KIND_CLUSTER=$(KIND_CLUSTER) KUBECONFIG=$(KUBECONFIG_E2E) IMG=$(IMG) \
 		go test ./test/e2e/... -tags e2e -timeout 30m -count=1 -v
 
 docker-build:
 	docker build -t $(IMG) .
 
-helm-lint:
-	helm lint $(CHART)
-	helm lint $(CHART) --set csrNodeSelector=kubip_assigned
-	helm template kcd $(CHART) --set csrNodeSelector=kubip_assigned >/dev/null
+helm-lint: tools
+	$(HELM) lint $(CHART)
+	$(HELM) lint $(CHART) --set csrNodeSelector=kubip_assigned
+	$(HELM) template kcd $(CHART) --set csrNodeSelector=kubip_assigned >/dev/null
 
-helm-test:
-	helm unittest $(CHART)
+helm-test: tools
+	$(HELM_UNITTEST) $(CHART)
 
 # helm-docs regenerates the chart README from README.md.gotmpl and the `# --`
-# annotations in values.yaml. Pinned so local and CI output are byte-identical;
-# the CI drift check reruns this target and fails on any diff.
-HELM_DOCS_VERSION ?= v1.14.2
-HELM_DOCS ?= go run github.com/norwoodj/helm-docs/cmd/helm-docs@$(HELM_DOCS_VERSION)
-
-helm-docs:
+# annotations in values.yaml. Pinned in tools/helm-docs so local and CI output
+# are byte-identical; the CI drift check reruns this target and fails on any
+# diff.
+helm-docs: tools
 	$(HELM_DOCS) --chart-search-root charts --sort-values-order file
 
 clean:

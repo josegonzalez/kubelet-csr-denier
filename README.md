@@ -58,6 +58,7 @@ and troubleshooting.
 ## Development
 
 ```sh
+make tools       # build the pinned CLI tools (helm, helm-unittest, helm-docs, kind) into bin/tools
 make test        # unit tests (race)
 make cover       # unit tests, failing below 100% statement coverage
 make lint        # go vet and golangci-lint
